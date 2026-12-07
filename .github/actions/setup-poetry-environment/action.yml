@@ -10,7 +10,7 @@ inputs:
     required: false
     default: "--only dev"
   poetry-version:
-    description: "Poetry version that will be deployed. Leave blank for latest. Example: 1.4.2"
+    description: "Poetry version that will be deployed. Leave blank for latest. Example: 2.1.3"
     required: false
     default: ""
   python-version:
@@ -53,10 +53,11 @@ runs:
     - name: "Add poetry to PATH"
       run: "ln -s /root/.local/bin/poetry /usr/local/bin/poetry"
       shell: "bash"
-    - name: "Install Virtualenv compatible with Poetry 1.X"
-      if: "startsWith(inputs.poetry-version, '1.')"
-      run: "poetry self add virtualenv@20.30.0"
-      shell: "bash"
+    # TODO: Still needed? Poetry 1.x isn't used anymore.
+    # - name: "Install Virtualenv compatible with Poetry 1.X"
+    #   if: "startsWith(inputs.poetry-version, '1.')"
+    #   run: "poetry self add virtualenv@20.30.0"
+    #   shell: "bash"
     - name: "Log: Check cache"
       run: "echo Checking cache"
       shell: "bash"
