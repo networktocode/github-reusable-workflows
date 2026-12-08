@@ -1,0 +1,18 @@
+[tool.poetry]
+name = "github-reusable-workflows"
+version = "0.0.0"
+description = "Development tooling for the NTC reusable GitHub Actions workflows. Not a Python package."
+authors = ["Network to Code, LLC <info@networktocode.com>"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.10,<4.0"
+
+[tool.poetry.group.dev.dependencies]
+yamllint = "1.38.0"
+invoke = "~3.0.3"
+pyyaml = "^6.0.1"
+
+[build-system]
+requires = ["poetry-core>=2.0.0"]
+build-backend = "poetry.core.masonry.api"

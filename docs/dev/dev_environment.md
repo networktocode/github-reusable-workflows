@@ -1,52 +1,43 @@
 # Development Environment
 
-This repository contains only YAML: reusable workflows, one composite action and caller examples. You do not need a Python project, Poetry or invoke to work on it. You need the three linters that CI runs, at the same versions.
+This repository contains only YAML: reusable workflows, one composite action and caller examples. It is not a Python package, but it follows the NTC standard of managing Python tooling with Poetry and invoke: `pyproject.toml` (with `package-mode = false`) and `poetry.lock` pin yamllint and invoke, and `tasks.py` (a slim version of the cookiecutter-ntc python cookie's) runs the same checks as CI.
 
 ## Prerequisites
 
+- [Poetry](https://python-poetry.org/docs/#installation) 2.5.2, to install yamllint and invoke into a project virtual environment.
 - [Docker](https://docs.docker.com/get-docker/), to run actionlint and zizmor from the same image digests that CI uses.
-- [uv](https://docs.astral.sh/uv/) (or `pipx`), to run a pinned yamllint without installing it globally.
 - [GitHub CLI](https://cli.github.com/) (`gh`), to look up commit SHAs when pinning actions and to open pull requests.
+
+Install the environment once, from the repository root:
+
+```shell
+poetry install --no-root
+```
 
 ## Running the CI Checks Locally
 
-Run these from the repository root. They are the same commands, versions and image digests as the jobs in `.github/workflows/_ci.yml`. If you change a version there, change it here too.
-
-### yamllint
+Run every check that CI runs:
 
 ```shell
-uvx yamllint==1.38.0 --strict .
+poetry run invoke tests
 ```
 
-The rules live in `.yamllint.yml`. All strings are double quoted, so for a `run:` script that contains double quotes, use a block scalar (`run: |`) rather than single quotes.
+Or run one at a time:
 
-### actionlint
+| Task | What it checks |
+| --- | --- |
+| `poetry run invoke lock --check` | `poetry.lock` is consistent with `pyproject.toml`. Without `--check`, relocks. |
+| `poetry run invoke yamllint` | YAML formatting against `.yamllint.yml`. |
+| `poetry run invoke actionlint` | Workflow syntax and expressions, plus shellcheck over every `run:` script, for the workflows and the caller examples. |
+| `poetry run invoke zizmor` | Security problems such as template injection, excessive permissions, unpinned actions, persisted checkout credentials and cache poisoning. Its configuration is `.github/zizmor.yml`. |
 
-actionlint checks workflow syntax and expressions, and runs shellcheck over every `run:` script.
+`poetry run invoke --list` shows every task.
 
-```shell
-ACTIONLINT_IMAGE="rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+The yamllint version is pinned in `pyproject.toml`. The actionlint and zizmor image digests are pinned in the `env` of their jobs in `.github/workflows/_ci.yml`, and `tasks.py` reads them from there, so a digest bump in CI applies locally with no other change.
 
-# Reusable workflows and this repository's own workflows
-docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+All YAML strings are double quoted, so for a `run:` script that contains double quotes, use a block scalar (`run: |`) rather than single quotes.
 
-# Caller examples, which live outside .github/workflows
-docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh "$ACTIONLINT_IMAGE" \
-  -c "actionlint -color examples/*/*.yml"
-```
-
-### zizmor
-
-zizmor audits GitHub Actions for security problems such as template injection, excessive permissions, unpinned actions, persisted checkout credentials and cache poisoning. Its configuration is `.github/zizmor.yml`.
-
-```shell
-ZIZMOR_IMAGE="ghcr.io/zizmorcore/zizmor@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
-
-docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh "$ZIZMOR_IMAGE" \
-  -c "zizmor --offline .github examples/*/*.yml"
-```
-
-Pass the examples as explicit files: given a directory, zizmor only discovers workflows under `.github/workflows`.
+zizmor only discovers workflows under `.github/workflows`, so the tasks pass the caller examples (`examples/*/*.yml`) to actionlint and zizmor as explicit files.
 
 ## Testing Changes Against a Real Project
 

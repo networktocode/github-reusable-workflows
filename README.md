@@ -94,7 +94,7 @@ What `project_type` changes:
 | `min_python_version` | `"3.10"` | Lowest supported Python. |
 | `max_python_version` | `"3.14"` | Highest supported Python. |
 | `python_versions` | `[min, max]` | Libraries: JSON list of Python versions for the docker checks and pytest matrices. |
-| `poetry_version` | `"2.1.3"` | Poetry version on the runners. |
+| `poetry_version` | `"2.5.2"` | Poetry version on the runners. |
 | `regenerate_lockfile` | by type | `"true"` / `"false"`: lint against a regenerated lock or the committed one. |
 | `lint_checks` | by type | JSON list of invoke tasks to run as lint jobs (`ruff-format` / `ruff-lint` map to `ruff --action ...`). Add `mypy` for typed libraries. |
 | `check_docs` | `true` | Run `invoke build-and-check-docs`. |
@@ -124,7 +124,7 @@ Triggered by the caller on `workflow_dispatch`; the caller forwards the dispatch
 | `target_branch` | `"main"` | Branch the release PR targets. `main` releases branch from `develop`. |
 | `date` | today (US Eastern) | Release date, `YYYY-MM-DD`. |
 | `previous_version` | latest tag | Previous tag for the generated GitHub release notes. |
-| `poetry_version` | `"2.1.3"` | Poetry version on the runner. |
+| `poetry_version` | `"2.5.2"` | Poetry version on the runner. |
 
 | Secret | Required | Purpose |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ Triggered by the caller on `release: published`. Builds the package (and docs un
 
 | Input | Default | Purpose |
 | --- | --- | --- |
-| `poetry_version` | `"2.1.3"` | Poetry version on the runners. |
+| `poetry_version` | `"2.5.2"` | Poetry version on the runners. |
 | `python_version` | `"3.12"` | Python used to build. |
 | `publish_target` | `"pypi"` | `pypi` or `artifactory`. |
 | `publish_environment` | `"pypi"` | GitHub environment for the publish job; must match the PyPI Trusted Publisher configuration. |

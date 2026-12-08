@@ -22,7 +22,7 @@ jobs:
       # min_python_version: "3.10"
       # max_python_version: "3.14"
       # python_versions: '["3.10", "3.14"]'  # yamllint disable-line rule:quoted-strings
-      # poetry_version: "2.1.3"
+      # poetry_version: "2.5.2"
       # regenerate_lockfile: "false"
       # check_docs: true
       # Add mypy for typed libraries:
