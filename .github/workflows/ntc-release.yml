@@ -151,7 +151,7 @@ jobs:
 
       - name: "Publish package distributions to PyPI"
         if: "inputs.publish_target == 'pypi'"
-        uses: "pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33"  # v1.14.2
+        uses: "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"  # v1.14.3
 
       - name: "Check out repository code"
         if: "inputs.publish_target == 'artifactory'"
@@ -190,7 +190,7 @@ jobs:
     steps:
       - name: "Send a notification to Slack"
         if: "${{ env.SLACK_WEBHOOK_URL != '' }}"
-        uses: "slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d"  # v4.0.0
+        uses: "slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa"  # v4.1.0
         with:
           payload: |
             {
