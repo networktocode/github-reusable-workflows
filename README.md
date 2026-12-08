@@ -174,10 +174,7 @@ uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-envi
 
 Inputs, outputs and the one-line migration from `gh-action-setup-poetry-environment@v7` are documented in [`.github/actions/setup-poetry-environment/README.md`](.github/actions/setup-poetry-environment/README.md). The old repository's tags keep working while callers migrate.
 
-The reusable workflows reference the action by its full path pinned to the floating major tag (`@v1`), because a relative `./` path would resolve against the *caller's* checkout. Two consequences:
-
-- The `v1` tag must exist before any caller can run the workflows; publish the first release before migrating repos.
-- A change to the action on a branch is not exercised by callers pointed at that branch until it is released, since the workflows still fetch the action from `@v1`. Test action changes with the `_ci.yml` smoke job or by temporarily pointing the `uses:` lines at the branch.
+The reusable workflows reference the action by its full path pinned to the floating major tag (`@v1`), because a relative `./` path would resolve against the *caller's* checkout. As a result, a change to the action on a branch is not exercised by callers pointed at that branch until it is released, since the workflows still fetch the action from `@v1`. Test action changes with the `_ci.yml` smoke job or by temporarily pointing the `uses:` lines at the branch.
 
 ## Status check names
 

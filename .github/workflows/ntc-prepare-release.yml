@@ -92,8 +92,7 @@ jobs:
           persist-credentials: true
 
       - name: "Setup environment"
-        # TODO: switch to @v1 before merging.
-        uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@v1"
         env:
           POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
           POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
