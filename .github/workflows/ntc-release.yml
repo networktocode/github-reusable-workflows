@@ -102,7 +102,7 @@ jobs:
 
       - name: "Check that the release tag matches the version in pyproject.toml"
         run: |
-          if [ "${{ github.ref_name }}" != "v$(poetry version -s)" ]; then
+          if [ "$GITHUB_REF_NAME" != "v$(poetry version -s)" ]; then
             echo "::error::Release tag ${{ github.ref_name }} does not match pyproject.toml version $(poetry version -s)"
             exit 1
           fi
