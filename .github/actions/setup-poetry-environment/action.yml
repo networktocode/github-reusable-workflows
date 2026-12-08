@@ -21,6 +21,10 @@ inputs:
     description: "Cache version for the environment, can be used to invalidate the current cache"
     required: false
     default: ""
+  use-cache:
+    description: "'true' to restore and save the Poetry virtualenv cache. Set 'false' in release/publish jobs to avoid cache poisoning."
+    required: false
+    default: "true"
 outputs:
   cache-used:
     description: "The property that defines if cache was used"
@@ -32,41 +36,34 @@ runs:
   using: "composite"
   steps:
     - name: "Set up Python"
-      uses: "actions/setup-python@v6"
+      uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"  # v7.1.0
       id: "python-setup"
       with:
         python-version: "${{ inputs.python-version }}"
-    - name: "Log: Install Poetry"
-      run: "echo Installing Poetry"
-      shell: "bash"
     - name: "Install Poetry"
       run: |
-        if [ -z "${{ inputs.poetry-version }}" ]
-        then
+        if [ -z "$POETRY_VERSION" ]; then
           pipx install poetry
         else
-          pipx install poetry==${{ inputs.poetry-version }}
+          pipx install "poetry==$POETRY_VERSION"
         fi
       env:
         PIPX_DEFAULT_PYTHON: "${{ steps.python-setup.outputs.python-path }}"
+        POETRY_VERSION: "${{ inputs.poetry-version }}"
       shell: "bash"
     - name: "Add poetry to PATH"
       run: "ln -s /root/.local/bin/poetry /usr/local/bin/poetry"
       shell: "bash"
-    # TODO: Still needed? Poetry 1.x isn't used anymore.
-    # - name: "Install Virtualenv compatible with Poetry 1.X"
-    #   if: "startsWith(inputs.poetry-version, '1.')"
-    #   run: "poetry self add virtualenv@20.30.0"
-    #   shell: "bash"
-    - name: "Log: Check cache"
-      run: "echo Checking cache"
-      shell: "bash"
     - name: "Cache"
-      uses: "actions/cache@v5"
+      if: "inputs.use-cache == 'true'"
+      uses: "actions/cache@caa296126883cff596d87d8935842f9db880ef25"  # v5.1.0
       id: "cached-poetry"
       with:
         path: "~/.cache/pypoetry/virtualenvs/"
         key: "${{ runner.os }}-poetry-${{ steps.python-setup.outputs.python-version }}-${{ hashFiles('./poetry.lock') }}${{ inputs.cache-version }}"
     - name: "Install environment"
-      run: "poetry install ${{ inputs.poetry-install-options }}"
+      # Word splitting of the options string is intentional: it holds several CLI flags.
+      run: "poetry install $POETRY_INSTALL_OPTIONS"
+      env:
+        POETRY_INSTALL_OPTIONS: "${{ inputs.poetry-install-options }}"
       shell: "bash"

@@ -22,10 +22,14 @@ on:  # yamllint disable-line rule:truthy rule:comments
             {"nautobot_branch": "next", "app_branch": "main"}
           ]
 
+permissions:
+  contents: "read"
+
 jobs:
   config:
     name: "Resolve configuration"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 5
     outputs:
       invoke_context_name: "${{ steps.resolve.outputs.invoke_context_name }}"
     steps:
@@ -44,7 +48,8 @@ jobs:
       fail-fast: false
       matrix:
         include: "${{ fromJSON(inputs.matrix) }}"
-    uses: "nautobot/nautobot/.github/workflows/plugin_upstream_testing_base.yml@develop"
+    # Pinned to a commit on nautobot develop. Dependabot does not track branches, so bump this SHA manually.
+    uses: "nautobot/nautobot/.github/workflows/plugin_upstream_testing_base.yml@dfab8307489a0a188fdc25b1e929ccaadc502e9d"  # develop
     with:
       invoke_context_name: "${{ needs.config.outputs.invoke_context_name }}"
       app_name: "${{ inputs.project_name }}"

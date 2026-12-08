@@ -17,45 +17,77 @@ jobs:
   yamllint:
     name: "Linting: yamllint"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 5
     steps:
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Set up Python"
-        uses: "actions/setup-python@v7"
+        uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"  # v7.1.0
         with:
           python-version: "3.12"
       - name: "Install yamllint"
-        run: "pip install yamllint"
+        run: "pip install yamllint==1.38.0"
       - name: "Linting: yamllint"
         run: "yamllint --strict ."
 
   actionlint:
     name: "Linting: actionlint"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 5
+    env:
+      # rhysd/actionlint:1.7.12, pinned by digest.
+      ACTIONLINT_IMAGE: "rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
     steps:
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
-      - name: "Install actionlint"
-        run: "bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 /usr/local/bin"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Linting: actionlint (reusable workflows)"
-        run: "actionlint -color"
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
       # The caller examples live outside .github/workflows, so lint them explicitly.
       - name: "Linting: actionlint (caller examples)"
-        run: "actionlint -color examples/*/*.yml"
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh "$ACTIONLINT_IMAGE" \
+            -c "actionlint -color examples/*/*.yml"
+
+  zizmor:
+    name: "Security: zizmor"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 5
+    env:
+      # ghcr.io/zizmorcore/zizmor:1.33.1, pinned by digest.
+      ZIZMOR_IMAGE: "ghcr.io/zizmorcore/zizmor@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
+      # zizmor only discovers workflows under .github/, so the caller examples are passed as files.
+      - name: "Audit workflows, actions and caller examples"
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh "$ZIZMOR_IMAGE" \
+            -c "zizmor --offline --format=github .github examples/*/*.yml"
 
   action-smoke-test:
     name: "Smoke test: setup-poetry-environment"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
     steps:
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       # The action installs whatever Poetry project sits in the workspace root, so borrow a real NTC project.
       - name: "Check out a Poetry project to install"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
         with:
           repository: "networktocode/netutils"
           ref: "develop"
           path: "project"
+          persist-credentials: false
       - name: "Place the project files in the workspace root"
         run: "cp project/pyproject.toml project/poetry.lock ."
       - name: "Run the action from this branch"
@@ -65,9 +97,19 @@ jobs:
           poetry-version: "2.1.3"
           python-version: "3.12"
           poetry-install-options: "--only dev --no-root"
+      - name: "Run the action again without the cache"
+        uses: "./.github/actions/setup-poetry-environment"
+        with:
+          poetry-version: "2.1.3"
+          python-version: "3.12"
+          poetry-install-options: "--only dev --no-root"
+          use-cache: "false"
       - name: "Verify the environment"
+        env:
+          PYTHON_VERSION_OUTPUT: "${{ steps.setup.outputs.python-version }}"
+          CACHE_USED_OUTPUT: "${{ steps.setup.outputs.cache-used }}"
         run: |
           poetry --version
           poetry run ruff --version
-          echo "python-version output: ${{ steps.setup.outputs.python-version }}"
-          echo "cache-used output: ${{ steps.setup.outputs.cache-used }}"
+          echo "python-version output: $PYTHON_VERSION_OUTPUT"
+          echo "cache-used output: $CACHE_USED_OUTPUT"

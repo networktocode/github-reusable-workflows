@@ -20,10 +20,13 @@ on:  # yamllint disable-line rule:truthy rule:comments
         type: "string"
         default: "python-coverage-comment-action.txt"
 
+permissions: {}
+
 jobs:
   post-comment:
     name: "Post coverage comment to PR"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 10
     if: "github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'"
     permissions:
       # Publish new comments in pull requests.

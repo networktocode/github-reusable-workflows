@@ -2,6 +2,7 @@
 
 Centralized, versioned [GitHub reusable workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
 for Network to Code projects across our organizations:
+
 - `nautobot`
 - `networktocode`
 - `networktocode-llc`
@@ -23,8 +24,10 @@ The workflows expect the standard NTC project layout: `tasks.py` invoke targets 
   ntc-prepare-release.yml             reusable: bump version, release notes, release PR, draft GitHub release
   ntc-release.yml                     reusable: build, publish to PyPI/Artifactory, Slack, post-release PRs
   ntc-nautobot-upstream-testing.yml   reusable (apps only): test against in-development Nautobot branches
-  _ci.yml                             this repository's own CI (yamllint + actionlint)
+  _ci.yml                             this repository's own CI (yamllint, actionlint, zizmor, action smoke test)
   _tag-major.yml                      moves the floating vMAJOR tag on each release of this repository
+docs/
+  dev/                                contributing guide, development environment, release checklist
 examples/
   nautobot-app/                       drop-in callers for open source Nautobot apps
   nautobot-app-commercial/            drop-in callers for commercial Nautobot apps (Artifactory)
@@ -192,7 +195,7 @@ With reusable workflows GitHub names checks `<caller job> / <reusable job name>`
 - The `INVOKE_<PROJECT>_*` variables are written to `GITHUB_ENV` at runtime because YAML keys cannot be templated.
 - Library pytest jobs install the matrix Python version on the host. The per-repo copies always ran the host tests on the setup action's default interpreter, so the Python matrix was not actually exercised.
 - The coverage-comment action pin is the correct 40-character SHA (several repos carry a 41-character typo in `coverage.yml`).
-- Action pins follow the current cookiecutter templates (`actions/checkout@v7`, buildx v4.3.0, build-push v7.3.0).
+- Every action is pinned to a commit SHA, jobs run with least-privilege `permissions`, and checkouts do not persist credentials. See the [workflow authoring standards](docs/dev/contributing.md#workflow-authoring-standards).
 - Inputs such as `project_type`, `bump_rule` and `publish_target` are validated up front with clear errors.
 - Libraries get the app-style post-release automation for `next` and `ltm-*` branches for free; the jobs simply do nothing when those branches do not exist.
 
@@ -201,7 +204,7 @@ With reusable workflows GitHub names checks `<caller job> / <reusable job name>`
 - Releases are tagged `vMAJOR.MINOR.PATCH`; `_tag-major.yml` moves the floating `vMAJOR` tag. Callers pin `@v1`.
 - Breaking changes to inputs, secrets, job names or the composite action bump the major version. When cutting a new major, also update the `@v1` action reference inside the reusable workflows.
 - To test a change before release, point one repository's caller at a branch: `...ntc-ci.yml@my-branch`.
-- Dependabot keeps the pinned third-party actions current in this repository.
+- Dependabot keeps the pinned actions current in this repository, including those used by the composite action.
 
 ## Repository requirements
 
@@ -212,3 +215,7 @@ With reusable workflows GitHub names checks `<caller job> / <reusable job name>`
 ## What stays per-repo
 
 Reusable workflows only cover `jobs`. `CODEOWNERS` and `dependabot.yml` are read only from the repository itself. Issue and pull request templates can be given organization-wide defaults by adding them to a repository named `.github` in each organization (`nautobot/.github` already exists); repository-local copies still win when present. Project-specific automation such as netutils' data file pulls stays in that repository.
+
+## Contributing
+
+See the [contributing guide](docs/dev/contributing.md) for the branching policy, pull request expectations and the workflow authoring and security standards. [Development Environment](docs/dev/dev_environment.md) covers running the CI checks locally, and maintainers release with the [release checklist](docs/dev/release_checklist.md).

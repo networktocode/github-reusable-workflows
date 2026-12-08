@@ -44,42 +44,64 @@ on:  # yamllint disable-line rule:truthy rule:comments
         description: "Commercial projects only: password for the private artifactory-pypi Poetry source."
         required: false
 
+# Jobs get read-only access unless they ask for more, whatever the caller grants.
+permissions:
+  contents: "read"
+
 env:
   # If target_branch is 'main', use 'develop' as the source branch. Otherwise, the source and target branch are the same.
   SOURCE_BRANCH: "${{ inputs.target_branch == 'main' && 'develop' || inputs.target_branch }}"
   TARGET_BRANCH: "${{ inputs.target_branch }}"
-  # Empty for OSS projects; Poetry only uses them when pyproject.toml declares an "artifactory-pypi" source.
-  POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
-  POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
+
+# Artifactory credentials (empty for OSS projects) are given only to the steps that resolve dependencies, as
+# POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_*. Poetry uses them only when pyproject.toml declares an "artifactory-pypi" source.
 
 jobs:
   prepare-release:
     name: "Prepare Release"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 20
     permissions:
       contents: "write"
       pull-requests: "write"
     steps:
-      - name: "Validate bump rule"
+      - name: "Validate inputs"
         env:
           BUMP_RULE: "${{ inputs.bump_rule }}"
+          DATE_INPUT: "${{ inputs.date }}"
         run: |
           case "$BUMP_RULE" in
             prerelease|patch|minor|major) ;;
             *) echo "::error::bump_rule must be one of prerelease, patch, minor, major (got '$BUMP_RULE')"; exit 1 ;;
           esac
+          if ! git check-ref-format --branch "$TARGET_BRANCH" > /dev/null 2>&1; then
+            echo "::error::target_branch is not a valid branch name (got '$TARGET_BRANCH')"
+            exit 1
+          fi
+          if [ -n "$DATE_INPUT" ] && ! [[ "$DATE_INPUT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "::error::date must be YYYY-MM-DD (got '$DATE_INPUT')"
+            exit 1
+          fi
 
       - name: "Checkout code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
         with:
           ref: "${{ env.SOURCE_BRANCH }}"
           fetch-depth: 0  # Fetch all history for git tags
+          # This job pushes the release branch, so it keeps the checkout credentials.
+          persist-credentials: true
 
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
           poetry-install-options: "--with dev"
+          # Do not restore a cache written by another run into a release.
+          use-cache: "false"
 
       - name: "Validate Branch and Tags"
         env:
@@ -94,6 +116,10 @@ jobs:
           # 2. Try to get the previous version tag
           # If it fails (no tags), get the hash of the first commit
           if [ -n "$PREVIOUS_VERSION_INPUT" ]; then
+            if ! git rev-parse --verify --quiet "${PREVIOUS_VERSION_INPUT}^{commit}" > /dev/null; then
+              echo "::error::previous_version '$PREVIOUS_VERSION_INPUT' is not a tag or commit in this repository"
+              exit 1
+            fi
             PREV_TAG="$PREVIOUS_VERSION_INPUT"
             echo "Using user-specified previous version: $PREV_TAG"
             echo "PREVIOUS_TAG=$PREV_TAG" >> "$GITHUB_ENV"
@@ -147,8 +173,8 @@ jobs:
 
       - name: "Create Release Branch"
         run: |
-          git config user.name "${{ github.actor }}"
-          git config user.email "${{ github.actor }}@users.noreply.github.com"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
 
           # Ensure release branch doesn't already exist
           if git rev-parse --verify "origin/$RELEASE_BRANCH" > /dev/null 2>&1; then
@@ -160,6 +186,9 @@ jobs:
           git checkout -b "$RELEASE_BRANCH"
 
       - name: "Regenerate poetry.lock"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         run: "poetry lock --regenerate"
 
       - name: "Generate Github Release Notes"
@@ -170,7 +199,7 @@ jobs:
           TOWNCRIER_NOTES=$(poetry run towncrier build --version "$NEW_VERSION" --date "$RELEASE_DATE" --draft)
 
           # 2. Call GitHub API to generate raw notes
-          RAW_GH_NOTES=$(gh api "/repos/${{ github.repository }}/releases/generate-notes" \
+          RAW_GH_NOTES=$(gh api "/repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="v$NEW_VERSION" \
             -f target_commitish="$SOURCE_BRANCH" \
             -f previous_tag_name="$PREVIOUS_TAG" --jq '.body')

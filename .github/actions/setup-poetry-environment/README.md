@@ -27,6 +27,7 @@ A changed `poetry.lock`, a different exact Python version or a new `cache-versio
 | `poetry-version` | `""` (latest) | Poetry version installed with `pipx`, e.g. `2.1.3`. Versions `1.x` also get a compatible `virtualenv` plugin. |
 | `poetry-install-options` | `"--only dev"` | Options appended to `poetry install`. |
 | `cache-version` | `""` | Extra string appended to the cache key to force a fresh environment. |
+| `use-cache` | `"true"` | `"false"` skips restoring and saving the virtualenv cache. The release workflows set it so a cache written by another run cannot reach a published package. |
 
 ## Outputs
 
