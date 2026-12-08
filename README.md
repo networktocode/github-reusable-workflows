@@ -37,6 +37,7 @@ examples/
 ## Adopting in a repository
 
 1. Delete the existing `ci.yml`, `coverage.yml`, `prepare_release.yml`, `release.yml` and `upstream_testing.yml` from the repository's `.github/workflows/`.
+   Any workflow that stays in the repository and calls `networktocode/gh-action-setup-poetry-environment` should switch to this repository's [`setup-poetry-environment`](#setup-poetry-environment) action.
 2. Copy the files from the matching `examples/` directory into `.github/workflows/`, **keeping the same file names**. PyPI Trusted Publishing is bound to the caller workflow's file name (`release.yml`) and the `pypi` environment, so nothing changes on the PyPI side.
 3. Edit the caller inputs: `project_type`, `project_name`, `min_nautobot_version` (apps), the `push.branches` list, `changelog_base_branches` (add `ltm-*` branches that accept feature PRs), `python_versions` / `lint_checks` (libraries) and the upstream testing matrix (apps).
 4. Update branch protection / rulesets: the required status check names change (see [Status check names](#status-check-names)).
@@ -165,13 +166,13 @@ Apps only. Thin wrapper around Nautobot's own reusable [`plugin_upstream_testing
 
 ### `setup-poetry-environment`
 
-Installs Python and Poetry and restores or creates the cached Poetry virtualenv. Imported from `networktocode/gh-action-setup-poetry-environment` at `v7.2`; that repository is untouched and its `v7` tags keep working for existing callers. New callers and every reusable workflow in this repository use:
+Installs Python and Poetry and restores or creates the cached Poetry virtualenv. It replaces the deprecated [`networktocode/gh-action-setup-poetry-environment`](https://github.com/networktocode/gh-action-setup-poetry-environment), which was imported at `v7.2` with the same inputs, outputs and cache key. Every reusable workflow here uses it, and so should any project workflow that sets up Poetry, including projects that do not adopt the reusable workflows:
 
 ```yaml
 uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@v1"
 ```
 
-Inputs and outputs are documented in [`.github/actions/setup-poetry-environment/README.md`](.github/actions/setup-poetry-environment/README.md).
+Inputs, outputs and the one-line migration from `gh-action-setup-poetry-environment@v7` are documented in [`.github/actions/setup-poetry-environment/README.md`](.github/actions/setup-poetry-environment/README.md). The old repository's tags keep working while callers migrate.
 
 The reusable workflows reference the action by its full path pinned to the floating major tag (`@v1`), because a relative `./` path would resolve against the *caller's* checkout. Two consequences:
 

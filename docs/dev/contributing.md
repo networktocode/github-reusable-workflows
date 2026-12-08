@@ -102,7 +102,9 @@ Callers pin `@v1`, so everything released under `v1` must keep working for exist
 - Making an optional input required, or changing a default in a way that changes behavior.
 - Renaming a job or changing a job `name:`. Status check names come from job names, and branch protection rules in caller repositories depend on them.
 - Requiring a caller to grant additional permissions.
-- Changing the `setup-poetry-environment` action's inputs or outputs incompatibly.
+- Changing the `setup-poetry-environment` action's inputs, outputs, defaults or cache key incompatibly.
+
+The `setup-poetry-environment` action has callers of its own outside the reusable workflows, because it replaces the deprecated `networktocode/gh-action-setup-poetry-environment`. Some projects use the action directly without adopting the workflows, including long-term maintenance branches that still pin Poetry 1.x. Keep the action compatible with its documented inputs, and with the Poetry 1.x path, until a major release says otherwise.
 
 Additive changes are not breaking. Examples: a new optional input with a default that keeps current behavior, a new job that is not required, or a stricter permission inside the reusable workflow. When in doubt, call the change out in the pull request description and let reviewers decide.
 
