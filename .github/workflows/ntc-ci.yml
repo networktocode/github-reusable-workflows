@@ -542,7 +542,8 @@ jobs:
         run: "poetry run invoke pytest"
 
   unittest_report:
-    name: "Unit tests with coverage (Python ${{ inputs.max_python_version }}, Nautobot stable, postgresql)"
+    # Skipped jobs still show in the checks list, so only apps get the Nautobot/database details in the name.
+    name: "${{ inputs.project_type == 'nautobot-app' && format('Unit tests with coverage (Python {0}, Nautobot stable, postgresql)', inputs.max_python_version) || 'Unit tests with coverage' }}"
     needs:
       - "config"
       - "check-in-docker"

@@ -187,7 +187,7 @@ With reusable workflows GitHub names checks `<caller job> / <reusable job name>`
 - `ci / Check docs build`, `ci / Check poetry.lock`
 - `ci / Checks in docker (Python 3.10, Nautobot 3.1.0)` or `ci / Checks in docker (Python 3.10)`
 - `ci / Unit tests (Python 3.10, Nautobot stable, postgresql)` or `ci / Unit tests (Python 3.10)` (one per matrix entry)
-- `ci / Unit tests with coverage (Python 3.14, Nautobot stable, postgresql)` (apps)
+- `ci / Unit tests with coverage (Python 3.14, Nautobot stable, postgresql)` (apps only; Python libraries show a skipped `ci / Unit tests with coverage`, which should not be required)
 - `ci / Check changelog fragment`
 
 ## Behavior differences from the per-repo copies
