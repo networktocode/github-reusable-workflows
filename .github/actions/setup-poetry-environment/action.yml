@@ -52,7 +52,8 @@ runs:
         POETRY_VERSION: "${{ inputs.poetry-version }}"
       shell: "bash"
     - name: "Add poetry to PATH"
-      run: "ln -s /root/.local/bin/poetry /usr/local/bin/poetry"
+      # -f keeps the step idempotent when the action runs more than once in a job.
+      run: "ln -sf /root/.local/bin/poetry /usr/local/bin/poetry"
       shell: "bash"
     - name: "Cache"
       if: "inputs.use-cache == 'true'"
