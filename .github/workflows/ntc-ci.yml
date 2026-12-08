@@ -425,6 +425,7 @@ jobs:
           # Libraries run pytest locally, so the host interpreter must match the matrix entry.
           # Apps run tests inside the docker image; the host only needs a Poetry environment for invoke.
           python-version: "${{ inputs.project_type == 'python-library' && matrix.python-version || '3.11' }}"
+          poetry-install-options: "--with dev"
       # ---- nautobot-app: build the Nautobot image and run the tests inside it ----
       - name: "Constrain Nautobot version and regenerate lock file"
         if: "inputs.project_type == 'nautobot-app'"
@@ -492,6 +493,7 @@ jobs:
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
+          poetry-install-options: "--with dev"
       - name: "Constrain Nautobot version and regenerate lock file"
         run: >-
           env "INVOKE_${INVOKE_CONTEXT_NAME}_LOCAL=true"
