@@ -3,8 +3,6 @@ rules:
   unpinned-uses:
     config:
       policies:
-        # TODO: remove once the setup-poetry-environment references move from @main to @v1.
-        "networktocode/github-reusable-workflows/*": "any"
         # Callers are documented to pin the floating major tag of these reusable workflows.
         "networktocode/*": "ref-pin"
         "*": "hash-pin"
