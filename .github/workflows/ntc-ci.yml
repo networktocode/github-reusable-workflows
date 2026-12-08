@@ -108,17 +108,22 @@ on:  # yamllint disable-line rule:truthy rule:comments
         description: "Commercial projects only: password for the private artifactory-pypi Poetry source."
         required: false
 
+# Jobs get read-only access unless they ask for more, whatever the caller grants.
+permissions:
+  contents: "read"
+
 env:
   PROJECT_TYPE: "${{ inputs.project_type }}"
   PROJECT_NAME: "${{ inputs.project_name }}"
-  # Empty for OSS projects; Poetry only uses them when pyproject.toml declares an "artifactory-pypi" source.
-  POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
-  POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
+
+# Artifactory credentials (empty for OSS projects) are given only to the steps that resolve dependencies, as
+# POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_*. Poetry uses them only when pyproject.toml declares an "artifactory-pypi" source.
 
 jobs:
   config:
     name: "Resolve configuration"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 5
     outputs:
       invoke_context_name: "${{ steps.resolve.outputs.invoke_context_name }}"
       regenerate_lockfile: "${{ steps.resolve.outputs.regenerate_lockfile }}"
@@ -158,6 +163,11 @@ jobs:
           esac
 
           INVOKE_CONTEXT_NAME=$(echo "$PROJECT_NAME" | tr '[:lower:]-' '[:upper:]_')
+          # Later jobs build environment variable names from this value and write them to $GITHUB_ENV.
+          if ! [[ "$INVOKE_CONTEXT_NAME" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+            echo "::error::project_name must contain only letters, digits, '-' and '_' (got '$PROJECT_NAME')"
+            exit 1
+          fi
 
           if [ -z "$REGENERATE_LOCKFILE" ]; then
             [ "$PROJECT_TYPE" = "nautobot-app" ] && REGENERATE_LOCKFILE="true" || REGENERATE_LOCKFILE="false"
@@ -208,6 +218,9 @@ jobs:
             else
               UNITTEST_MATRIX=$(echo "$PYTHON_VERSIONS" | jq -c '{"python-version": .}')
             fi
+          else
+            # Re-serialise on one line so the value cannot break out of $GITHUB_OUTPUT.
+            UNITTEST_MATRIX=$(echo "$UNITTEST_MATRIX" | jq -c '.')
           fi
 
           {
@@ -231,20 +244,30 @@ jobs:
     name: "Prepare poetry.lock"
     needs: "config"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
     steps:
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Setup environment"
         if: "needs.config.outputs.regenerate_lockfile == 'true'"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
           poetry-install-options: "--only-root"
       - name: "Regenerate poetry.lock"
         if: "needs.config.outputs.regenerate_lockfile == 'true'"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         run: "poetry lock --regenerate"
       - name: "Upload poetry.lock"
-        uses: "actions/upload-artifact@v7"
+        uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"  # v7.0.2
         with:
           name: "poetry-lock"
           path: "poetry.lock"
@@ -255,25 +278,39 @@ jobs:
       - "config"
       - "prepare-lockfile"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix: "${{ fromJSON(needs.config.outputs.lint_matrix) }}"
+    env:
+      INVOKE_CONTEXT_NAME: "${{ needs.config.outputs.invoke_context_name }}"
     steps:
       - name: "Configure invoke to run locally"
         run: |
-          echo "INVOKE_${{ needs.config.outputs.invoke_context_name }}_LOCAL=True" >> "$GITHUB_ENV"
+          echo "INVOKE_${INVOKE_CONTEXT_NAME}_LOCAL=True" >> "$GITHUB_ENV"
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Download poetry.lock artifact"
-        uses: "actions/download-artifact@v8"
+        uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2
         with:
           name: "poetry-lock"
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
       - name: "Linting: ${{ matrix.check }}"
-        run: "poetry run invoke ${{ matrix.command }}"
+        env:
+          LINT_COMMAND: "${{ matrix.command }}"
+        # The command can carry arguments (e.g. "ruff --action format"), so split it into words.
+        run: |
+          read -ra LINT_ARGS <<< "$LINT_COMMAND"
+          poetry run invoke "${LINT_ARGS[@]}"
 
   check-docs-build:
     name: "Check docs build"
@@ -282,18 +319,27 @@ jobs:
       - "prepare-lockfile"
     if: "inputs.check_docs"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
+    env:
+      INVOKE_CONTEXT_NAME: "${{ needs.config.outputs.invoke_context_name }}"
     steps:
       - name: "Configure invoke to run locally"
         run: |
-          echo "INVOKE_${{ needs.config.outputs.invoke_context_name }}_LOCAL=True" >> "$GITHUB_ENV"
+          echo "INVOKE_${INVOKE_CONTEXT_NAME}_LOCAL=True" >> "$GITHUB_ENV"
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Download poetry.lock artifact"
-        uses: "actions/download-artifact@v8"
+        uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2
         with:
           name: "poetry-lock"
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
           poetry-install-options: "--only dev,docs"
@@ -305,14 +351,23 @@ jobs:
     needs:
       - "config"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
+    env:
+      INVOKE_CONTEXT_NAME: "${{ needs.config.outputs.invoke_context_name }}"
     steps:
       - name: "Configure invoke to run locally"
         run: |
-          echo "INVOKE_${{ needs.config.outputs.invoke_context_name }}_LOCAL=True" >> "$GITHUB_ENV"
+          echo "INVOKE_${INVOKE_CONTEXT_NAME}_LOCAL=True" >> "$GITHUB_ENV"
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
       - name: "Checking: poetry lock file"
@@ -325,6 +380,7 @@ jobs:
       - "lint"
       - "poetry"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 45
     strategy:
       fail-fast: true
       matrix: "${{ fromJSON(needs.config.outputs.docker_check_matrix) }}"
@@ -334,9 +390,15 @@ jobs:
       NAUTOBOT_VERSION: "${{ matrix.nautobot-version }}"
     steps:
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
       - name: "Configure invoke environment and image tag"
@@ -359,6 +421,9 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: "Constrain Nautobot version and regenerate lock file"
         if: "inputs.project_type == 'nautobot-app'"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         run: >-
           env "INVOKE_${INVOKE_CONTEXT_NAME}_LOCAL=true"
           poetry run invoke lock --constrain-nautobot-ver --constrain-python-ver="$PYTHON_VERSION"
@@ -401,6 +466,7 @@ jobs:
       fail-fast: true
       matrix: "${{ fromJSON(needs.config.outputs.unittest_matrix) }}"
     runs-on: "${{ inputs.unittest_runner }}"
+    timeout-minutes: 60
     env:
       INVOKE_CONTEXT_NAME: "${{ needs.config.outputs.invoke_context_name }}"
       PYTHON_VERSION: "${{ matrix.python-version }}"
@@ -417,17 +483,27 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
           # Libraries run pytest locally, so the host interpreter must match the matrix entry.
           # Apps run tests inside the docker image; the host only needs a Poetry environment for invoke.
           python-version: "${{ inputs.project_type == 'python-library' && matrix.python-version || '3.11' }}"
+          poetry-install-options: "--with dev"
       # ---- nautobot-app: build the Nautobot image and run the tests inside it ----
       - name: "Constrain Nautobot version and regenerate lock file"
         if: "inputs.project_type == 'nautobot-app'"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         run: >-
           env "INVOKE_${INVOKE_CONTEXT_NAME}_LOCAL=true"
           poetry run invoke lock --constrain-nautobot-ver --constrain-python-ver="$PYTHON_VERSION"
@@ -472,7 +548,9 @@ jobs:
       - "check-in-docker"
     if: "inputs.project_type == 'nautobot-app'"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 60
     permissions:
+      # The coverage action comments on PRs and, on default-branch pushes, stores coverage data in a branch.
       pull-requests: "write"
       contents: "write"
     env:
@@ -487,12 +565,22 @@ jobs:
             echo "INVOKE_${INVOKE_CONTEXT_NAME}_NAUTOBOT_VER=$NAUTOBOT_VERSION"
           } >> "$GITHUB_ENV"
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
+          poetry-install-options: "--with dev"
       - name: "Constrain Nautobot version and regenerate lock file"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         run: >-
           env "INVOKE_${INVOKE_CONTEXT_NAME}_LOCAL=true"
           poetry run invoke lock --constrain-nautobot-ver --constrain-python-ver="$PYTHON_VERSION"
@@ -533,7 +621,7 @@ jobs:
           ANNOTATION_TYPE: "warning"
       - name: "Store Pull Request comment to be posted"
         if: "needs.config.outputs.is_feature_pr == 'true'"
-        uses: "actions/upload-artifact@v7"
+        uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"  # v7.0.2
         with:
           name: "python-coverage-comment-action"
           path: "python-coverage-comment-action.txt"
@@ -545,20 +633,28 @@ jobs:
       - "prepare-lockfile"
     if: "needs.config.outputs.is_feature_pr == 'true'"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
     steps:
       - name: "Check out repository code"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
         with:
           fetch-depth: "0"
+          persist-credentials: false
       - name: "Download poetry.lock artifact"
-        uses: "actions/download-artifact@v8"
+        uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2
         with:
           name: "poetry-lock"
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
       - name: "Check for changelog entry"
+        env:
+          BASE_REF: "${{ github.base_ref }}"
+        # fetch-depth 0 already fetches every branch into refs/remotes/origin/*, so no authenticated fetch is needed.
         run: |
-          git fetch --no-tags origin +refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}
-          poetry run towncrier check --compare-with origin/${{ github.base_ref }}
+          poetry run towncrier check --compare-with "origin/$BASE_REF"

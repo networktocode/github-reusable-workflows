@@ -1,0 +1,13 @@
+---
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # TODO: remove once the setup-poetry-environment references move from @main to @v1.
+        "networktocode/github-reusable-workflows/*": "any"
+        # Callers are documented to pin the floating major tag of these reusable workflows.
+        "networktocode/*": "ref-pin"
+        "*": "hash-pin"
+  # The smoke test in _ci.yml deliberately runs the action from the checked-out branch via ./ paths.
+  self-repository:
+    disable: true

@@ -61,15 +61,20 @@ on:  # yamllint disable-line rule:truthy rule:comments
         description: "Commercial projects only: Artifactory password (used for the private Poetry source and for publishing)."
         required: false
 
-env:
-  # Empty for OSS projects; Poetry only uses them when pyproject.toml declares an "artifactory-pypi" source.
-  POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
-  POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
+# Jobs get read-only access unless they ask for more, whatever the caller grants.
+permissions:
+  contents: "read"
+
+# Artifactory credentials (empty for OSS projects) are given only to the steps that resolve dependencies, as
+# POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_*. Poetry uses them only when pyproject.toml declares an "artifactory-pypi" source.
+#
+# Every setup step passes use-cache: "false" so a cache written by another workflow run cannot end up in a release.
 
 jobs:
   build:
     name: "Build package with poetry"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 20
     if: "startsWith(github.ref, 'refs/tags/v')"
     steps:
       - name: "Validate inputs"
@@ -87,13 +92,21 @@ jobs:
               ;;
             *) echo "::error::publish_target must be 'pypi' or 'artifactory' (got '$PUBLISH_TARGET')"; exit 1 ;;
           esac
-      - uses: "actions/checkout@v7"
+      - name: "Check out repository code"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
           python-version: "${{ inputs.python_version }}"
           poetry-install-options: "--no-root"
+          use-cache: "false"
       - name: "Build Documentation"
         if: "inputs.build_docs"
         run: "poetry run invoke build-and-check-docs"
@@ -102,12 +115,12 @@ jobs:
 
       - name: "Check that the release tag matches the version in pyproject.toml"
         run: |
-          if [ "${{ github.ref_name }}" != "v$(poetry version -s)" ]; then
-            echo "::error::Release tag ${{ github.ref_name }} does not match pyproject.toml version $(poetry version -s)"
+          if [ "$GITHUB_REF_NAME" != "v$(poetry version -s)" ]; then
+            echo "::error::Release tag $GITHUB_REF_NAME does not match pyproject.toml version $(poetry version -s)"
             exit 1
           fi
 
-      - uses: "actions/upload-artifact@v7"
+      - uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"  # v7.0.2
         with:
           name: "distfiles"
           path: "dist/"
@@ -116,35 +129,38 @@ jobs:
   publish-github:
     name: "Publish to GitHub"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 10
     if: "startsWith(github.ref, 'refs/tags/v')"
     permissions:
       contents: "write"
     needs: "build"
     steps:
-      - uses: "actions/checkout@v7"
       - name: "Retrieve built package from cache"
-        uses: "actions/download-artifact@v8"
+        uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2
         with:
           name: "distfiles"
           path: "dist/"
 
       - name: "Upload binaries to release"
-        run: "gh release upload ${{ github.ref_name }} dist/*.{tar.gz,whl}"
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist/*.{tar.gz,whl} --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
 
   publish-package:
     name: "Push Package to ${{ inputs.publish_target == 'pypi' && 'PyPI' || 'JFrog Artifactory' }}"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
     if: "startsWith(github.ref, 'refs/tags/v')"
     needs: "build"
     environment: "${{ inputs.publish_environment }}"
     permissions:
+      contents: "read"
       # IMPORTANT: this permission is mandatory for PyPI Trusted Publishing
       id-token: "write"
     steps:
       - name: "Retrieve built package from cache"
-        uses: "actions/download-artifact@v8"
+        uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2
         with:
           name: "distfiles"
           path: "dist/"
@@ -155,14 +171,21 @@ jobs:
 
       - name: "Check out repository code"
         if: "inputs.publish_target == 'artifactory'"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          persist-credentials: false
       - name: "Setup environment"
         if: "inputs.publish_target == 'artifactory'"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
           python-version: "${{ inputs.python_version }}"
           poetry-install-options: "--dry-run"
+          use-cache: "false"
       - name: "Publish package distributions to JFrog Artifactory"
         if: "inputs.publish_target == 'artifactory'"
         env:
@@ -177,34 +200,32 @@ jobs:
       - "publish-github"
       - "publish-package"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 5
+    permissions: {}
     env:
       # Secrets cannot be directly referenced in if: conditionals. They must be set as a job env var first.
       # Ref: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#example-using-secrets
       SLACK_WEBHOOK_URL: "${{ secrets.SLACK_WEBHOOK_URL }}"
-      SLACK_WEBHOOK_TYPE: "INCOMING_WEBHOOK"
-      SLACK_MESSAGE: >-
-        *NOTIFICATION: NEW-RELEASE-PUBLISHED*\n
-        Repository: <${{ github.server_url }}/${{ github.repository }}|${{ github.repository }}>\n
-        Release: <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}|${{ github.ref_name }}>\n
-        Published by: <${{ github.server_url }}/${{ github.actor }}|${{ github.actor }}>
     steps:
+      - name: "Build the Slack message"
+        if: "env.SLACK_WEBHOOK_URL != ''"
+        # jq escapes the repository, tag and actor values, so they cannot break the JSON payload.
+        run: |
+          REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          MESSAGE="*NOTIFICATION: NEW-RELEASE-PUBLISHED*
+          Repository: <$REPO_URL|$GITHUB_REPOSITORY>
+          Release: <$REPO_URL/releases/tag/$GITHUB_REF_NAME|$GITHUB_REF_NAME>
+          Published by: <$GITHUB_SERVER_URL/$GITHUB_ACTOR|$GITHUB_ACTOR>"
+          jq -n --arg msg "$MESSAGE" \
+            '{text: $msg, blocks: [{type: "section", text: {type: "mrkdwn", text: $msg}}]}' \
+            > "$RUNNER_TEMP/slack-payload.json"
       - name: "Send a notification to Slack"
-        if: "${{ env.SLACK_WEBHOOK_URL != '' }}"
+        if: "env.SLACK_WEBHOOK_URL != ''"
         uses: "slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa"  # v4.1.0
         with:
-          payload: |
-            {
-              "text": "${{ env.SLACK_MESSAGE }}",
-              "blocks": [
-                {
-                  "type": "section",
-                  "text": {
-                    "type": "mrkdwn",
-                    "text": "${{ env.SLACK_MESSAGE }}"
-                  }
-                }
-              ]
-            }
+          webhook: "${{ env.SLACK_WEBHOOK_URL }}"
+          webhook-type: "incoming-webhook"
+          payload-file-path: "${{ runner.temp }}/slack-payload.json"
 
   create-post-release-pr:
     if: "contains(fromJSON('[\"main\", \"develop\"]'), github.event.release.target_commitish) || startsWith(github.event.release.target_commitish, 'next') || startsWith(github.event.release.target_commitish, 'ltm-')"
@@ -216,33 +237,42 @@ jobs:
       - "publish-github"
       - "publish-package"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 15
+    env:
+      SOURCE_BRANCH: "${{ github.event.release.target_commitish }}"
+      TAG_NAME: "${{ github.event.release.tag_name }}"
     steps:
       - name: "Checkout source branch"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
         with:
           ref: "${{ github.event.release.target_commitish }}"
           fetch-depth: 0
+          # This job pushes a branch, so it keeps the checkout credentials.
+          persist-credentials: true
 
       - name: "Setup environment"
+        # TODO: switch to @v1 before merging.
         uses: "networktocode/github-reusable-workflows/.github/actions/setup-poetry-environment@main"
+        env:
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
+          POETRY_HTTP_BASIC_ARTIFACTORY_PYPI_PASSWORD: "${{ secrets.ARTIFACTORY_PASSWORD }}"
         with:
           poetry-version: "${{ inputs.poetry_version }}"
           poetry-install-options: "--no-root"
+          use-cache: "false"
 
       - name: "Create release branch and bump version"
         id: "branch"
         run: |
-          git config user.name "${{ github.actor }}"
-          git config user.email "${{ github.actor }}@users.noreply.github.com"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
 
-          SOURCE_BRANCH="${{ github.event.release.target_commitish }}"
           if [ "$SOURCE_BRANCH" = "main" ]; then
             TARGET_BRANCH="develop"
           else
             TARGET_BRANCH="$SOURCE_BRANCH"
           fi
 
-          TAG_NAME="${{ github.event.release.tag_name }}"
           VERSION="${TAG_NAME#v}"
 
           BRANCH_NAME="release-${VERSION}-to-${TARGET_BRANCH}"
@@ -267,12 +297,14 @@ jobs:
           # PRs created with GITHUB_TOKEN do not trigger workflows; pass GH_BOT_TOKEN (a PAT) to get CI on the PR.
           # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
           GH_TOKEN: "${{ secrets.GH_BOT_TOKEN || secrets.GITHUB_TOKEN }}"
+          BRANCH_NAME: "${{ steps.branch.outputs.branch_name }}"
+          TARGET_BRANCH: "${{ steps.branch.outputs.target_branch }}"
         run: |
           gh pr create \
-            --title "Post release ${{ github.event.release.tag_name }} to ${{ steps.branch.outputs.target_branch }}" \
+            --title "Post release $TAG_NAME to $TARGET_BRANCH" \
             --body "Please do a merge commit." \
-            --base "${{ steps.branch.outputs.target_branch }}" \
-            --head "${{ steps.branch.outputs.branch_name }}"
+            --base "$TARGET_BRANCH" \
+            --head "$BRANCH_NAME"
 
   sync-ltm-release-notes-to-develop:
     if: "startsWith(github.event.release.target_commitish, 'ltm-')"
@@ -281,26 +313,30 @@ jobs:
       pull-requests: "write"
     name: "Sync release notes from ${{ github.event.release.target_commitish }} to develop"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 10
     needs:
       - "publish-github"
       - "publish-package"
+    env:
+      SOURCE_BRANCH: "${{ github.event.release.target_commitish }}"
+      TAG_NAME: "${{ github.event.release.tag_name }}"
     steps:
       - name: "Checkout develop"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
         with:
           ref: "develop"
           fetch-depth: 0
+          # This job pushes a branch, so it keeps the checkout credentials.
+          persist-credentials: true
 
       - name: "Create branch and sync release notes from ltm"
         id: "branch"
         env:
           RELEASE_NOTES_PATH: "${{ inputs.release_notes_path }}"
         run: |
-          git config user.name "${{ github.actor }}"
-          git config user.email "${{ github.actor }}@users.noreply.github.com"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
 
-          SOURCE_BRANCH="${{ github.event.release.target_commitish }}"
-          TAG_NAME="${{ github.event.release.tag_name }}"
           BRANCH_NAME="release-${TAG_NAME#v}-notes-to-develop"
 
           # Fetch the ltm source branch so we can checkout files from it
@@ -330,12 +366,13 @@ jobs:
         if: "steps.branch.outputs.branch_name != ''"
         env:
           GH_TOKEN: "${{ secrets.GH_BOT_TOKEN || secrets.GITHUB_TOKEN }}"
+          BRANCH_NAME: "${{ steps.branch.outputs.branch_name }}"
         run: |
           gh pr create \
-            --title "Sync release notes from ${{ github.event.release.target_commitish }} (${{ github.event.release.tag_name }}) to develop" \
+            --title "Sync release notes from $SOURCE_BRANCH ($TAG_NAME) to develop" \
             --body "Please do a merge commit." \
             --base "develop" \
-            --head "${{ steps.branch.outputs.branch_name }}"
+            --head "$BRANCH_NAME"
 
   create-pr-to-next:
     if: "github.event.release.target_commitish == 'main'"
@@ -347,12 +384,17 @@ jobs:
       - "publish-github"
       - "publish-package"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 10
+    env:
+      TAG_NAME: "${{ github.event.release.tag_name }}"
     steps:
       - name: "Checkout main"
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
         with:
           ref: "main"
           fetch-depth: 0
+          # This job pushes a branch, so it keeps the checkout credentials.
+          persist-credentials: true
 
       - name: "Create release branch from main"
         id: "branch"
@@ -363,7 +405,6 @@ jobs:
             exit 0
           fi
 
-          TAG_NAME="${{ github.event.release.tag_name }}"
           VERSION="${TAG_NAME#v}"
 
           BRANCH_NAME="release-${VERSION}-to-next"
@@ -384,9 +425,10 @@ jobs:
         if: "steps.branch.outputs.branch_name != ''"
         env:
           GH_TOKEN: "${{ secrets.GH_BOT_TOKEN || secrets.GITHUB_TOKEN }}"
+          BRANCH_NAME: "${{ steps.branch.outputs.branch_name }}"
         run: |
           gh pr create \
-            --title "Post release ${{ github.event.release.tag_name }} to next" \
+            --title "Post release $TAG_NAME to next" \
             --body "Please do a merge commit." \
             --base "next" \
-            --head "${{ steps.branch.outputs.branch_name }}"
+            --head "$BRANCH_NAME"

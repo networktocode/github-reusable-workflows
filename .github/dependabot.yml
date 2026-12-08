@@ -2,9 +2,15 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # Include the composite actions, which live outside .github/workflows.
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
+    # Wait a week after an action release before proposing it, to limit exposure to a compromised release.
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns:

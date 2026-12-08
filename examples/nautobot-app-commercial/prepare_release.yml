@@ -26,6 +26,11 @@ on:  # yamllint disable-line rule:truthy rule:comments
         required: false
         default: ""
 
+# Serialise runs per target branch so two dispatches cannot race to create the same release branch.
+concurrency:
+  group: "${{ github.workflow }}-${{ inputs.target_branch }}"
+  cancel-in-progress: false
+
 jobs:
   prepare-release:
     uses: "networktocode/github-reusable-workflows/.github/workflows/ntc-prepare-release.yml@v1"

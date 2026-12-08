@@ -9,6 +9,8 @@ on:  # yamllint disable-line rule:truthy rule:comments
 jobs:
   upstream-test:
     uses: "networktocode/github-reusable-workflows/.github/workflows/ntc-nautobot-upstream-testing.yml@v1"
+    permissions:
+      contents: "read"
     with:
       project_name: "nautobot-golden-config"
       matrix: >-

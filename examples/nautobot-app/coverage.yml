@@ -1,8 +1,10 @@
 ---
 name: "Post coverage comment"
 
+# workflow_run is safe here: the reusable workflow never checks out PR code, it only posts the comment
+# artifact produced by CI.
 on:  # yamllint disable-line rule:truthy rule:comments
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows: ["CI"]
     types:
       - "completed"
