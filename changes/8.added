@@ -1,0 +1,2 @@
+Added the `manual_version` input to `ntc-prepare-release.yml` to set the new release version explicitly instead of using a bump rule.
+Added a check to `ntc-prepare-release.yml` that stops the release when a tag for the new version already exists.

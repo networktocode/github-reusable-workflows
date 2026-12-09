@@ -115,3 +115,27 @@ jobs:
           poetry run ruff --version
           echo "python-version output: $PYTHON_VERSION_OUTPUT"
           echo "cache-used output: $CACHE_USED_OUTPUT"
+
+  changelog:
+    name: "Check changelog fragment"
+    # Dependabot pin updates carry no fragment; the release notes record them under the release that ships them.
+    if: "github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 5
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          # towncrier compares against the base branch, so it needs the full history.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: "Setup environment"
+        uses: "./.github/actions/setup-poetry-environment"
+        with:
+          poetry-version: "2.5.2"
+          python-version: "3.12"
+          poetry-install-options: "--no-root"
+      - name: "Check for changelog entry"
+        env:
+          BASE_REF: "${{ github.base_ref }}"
+        run: "poetry run towncrier check --compare-with \"origin/$BASE_REF\""

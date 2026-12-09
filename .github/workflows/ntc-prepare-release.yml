@@ -33,6 +33,11 @@ on:  # yamllint disable-line rule:truthy rule:comments
         required: false
         type: "string"
         default: "2.5.2"
+      manual_version:
+        description: "Explicit new version (PEP 440, e.g. 3.4.5rc1). When set, bump_rule is ignored."
+        required: false
+        type: "string"
+        default: ""
     secrets:
       GH_BOT_TOKEN:
         description: "Personal access token of a bot user. Optional; without it GITHUB_TOKEN is used and the created PR does not trigger workflows."
@@ -132,30 +137,64 @@ jobs:
             echo "No tags found. Falling back to initial commit: $FIRST_COMMIT"
           fi
 
+      - name: "Validate manual_version"
+        if: "${{ inputs.manual_version != '' }}"
+        env:
+          MANUAL_VERSION: "${{ inputs.manual_version }}"
+        run: |
+          CURRENT_VER=$(poetry version --short)
+          export CURRENT_VER
+          poetry run python - <<'PY'
+          import os
+          import sys
+
+          from packaging.version import InvalidVersion, Version
+
+          manual, current = os.environ["MANUAL_VERSION"], os.environ["CURRENT_VER"]
+          try:
+              new = Version(manual)
+          except InvalidVersion:
+              print(f"::error::manual_version '{manual}' is not a valid PEP 440 version")
+              sys.exit(1)
+          if new <= Version(current):
+              print(f"::error::manual_version {new} must be newer than the current version {current}")
+              sys.exit(1)
+          PY
+
       - name: "Determine New Version"
         id: "versioning"
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
           BUMP_RULE: "${{ inputs.bump_rule }}"
+          MANUAL_VERSION: "${{ inputs.manual_version }}"
         run: |
-          # Bump the poetry version based on the user input
-          CURRENT_POETRY_VER=$(poetry version --short)
-          set +e  # continue running if the next command fails
-          GITHUB_RELEASE_EXISTS=$(gh release view "v$CURRENT_POETRY_VER" --json publishedAt --jq '.publishedAt')
-          set -e
-          # Unconditionally bump the version if the current version is alpha0 or beta0
-          if [[ $CURRENT_POETRY_VER == *a0 || $CURRENT_POETRY_VER == *b0 || $CURRENT_POETRY_VER == *rc0 ]]; then
-            poetry version "$BUMP_RULE"
-          # If the bump rule is prerelease and a release doesn't already exist in github we don't bump the version
-          # This is because we've already bumped to the prerelease version after the previous release
-          elif [[ "$BUMP_RULE" == "prerelease" && "$CURRENT_POETRY_VER" =~ (a|b|rc)[0-9]+$ && -z "$GITHUB_RELEASE_EXISTS" ]]; then
-            echo "Prerelease v$CURRENT_POETRY_VER does not exist in github, using this version"
+          CURRENT_VER=$(poetry version --short)
+
+          if [ -n "$MANUAL_VERSION" ]; then
+            poetry version "$MANUAL_VERSION"
           else
-            poetry version "$BUMP_RULE"
+            set +e  # continue running if the next command fails
+            GITHUB_RELEASE_EXISTS=$(gh release view "v$CURRENT_VER" --json publishedAt --jq '.publishedAt')
+            set -e
+
+            # Always bump the version if the current version ends in a0, b0, or rc0
+            if [[ $CURRENT_VER == *a0 || $CURRENT_VER == *b0 || $CURRENT_VER == *rc0 ]]; then
+              poetry version "$BUMP_RULE"
+            # Keep the current version without bumping it if the bump rule is "prerelease", the current version
+            # is already a prerelease (ends in a, b, or rc plus a number), and no GitHub release exists for it yet
+            elif [[ "$BUMP_RULE" == "prerelease" && "$CURRENT_VER" =~ (a|b|rc)[0-9]+$ && -z "$GITHUB_RELEASE_EXISTS" ]]; then
+              echo "Prerelease v$CURRENT_VER does not exist in GitHub, using this version as-is"
+            else
+              poetry version "$BUMP_RULE"
+            fi
           fi
 
-          # Capture the New version string for use in other steps
+          # Capture the new version string for use in other steps
           NEW_VER=$(poetry version --short)
+          if git rev-parse --verify --quiet "refs/tags/v$NEW_VER" > /dev/null; then
+            echo "::error::Tag v$NEW_VER already exists"
+            exit 1
+          fi
           echo "NEW_VERSION=$NEW_VER" >> "$GITHUB_ENV"
           echo "RELEASE_BRANCH=release/$NEW_VER" >> "$GITHUB_ENV"
 
@@ -251,9 +290,8 @@ jobs:
       - name: "Create Draft Release"
         env:
           GH_TOKEN: "${{ secrets.GH_BOT_TOKEN || secrets.GITHUB_TOKEN }}"
-          BUMP_RULE: "${{ inputs.bump_rule }}"
         run: |
-          if [[ "$BUMP_RULE" == "prerelease" ]]; then
+          if [[ "$NEW_VERSION" =~ (dev|a|b|rc)[0-9]+$ ]]; then
             RELEASE_FLAGS="--prerelease"
           elif [[ "$TARGET_BRANCH" == "main" ]]; then
             RELEASE_FLAGS="--latest"

@@ -25,6 +25,10 @@ on:  # yamllint disable-line rule:truthy rule:comments
         description: "The previous version tag to use for generating release notes (defaults to the latest tag or initial commit if no tags exist)."
         required: false
         default: ""
+      manual_version:
+        description: "Explicit new version (PEP 440, e.g. 3.4.5rc1). When set, the bump rule is ignored."
+        required: false
+        default: ""
 
 # Serialise runs per target branch so two dispatches cannot race to create the same release branch.
 concurrency:
@@ -42,6 +46,7 @@ jobs:
       target_branch: "${{ inputs.target_branch }}"
       date: "${{ inputs.date }}"
       previous_version: "${{ inputs.previous_version }}"
+      manual_version: "${{ inputs.manual_version }}"
     secrets:
       GH_BOT_TOKEN: "${{ secrets.NTC_LLC_NAUTOBOT_APPS_REPO_WORKFLOW_GH_TOKEN }}"
       ARTIFACTORY_USERNAME: "${{ secrets.ARTIFACTORY_USERNAME }}"
