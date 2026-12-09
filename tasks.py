@@ -74,6 +74,29 @@ def lock(context, check=False):
 
 
 # ------------------------------------------------------------------------------
+# RELEASE
+# ------------------------------------------------------------------------------
+@task(
+    help={
+        "version": "Version of the reusable workflows to generate the release notes for, without the `v` (e.g. `1.1.0`).",
+        "date": "Date of the release (default: today).",
+        "keep": "Keep existing release notes files. Useful for testing. (default: False).",
+    }
+)
+def generate_release_notes(context, version, date="", keep=False):
+    """Generate Release Notes using Towncrier."""
+    # pyproject.toml holds a placeholder version, so the release version must always be given.
+    command = f"poetry run towncrier build --version {version}"
+    if date:
+        command += f" --date {date}"
+    command += " --keep" if keep else " --yes"
+
+    version_major_minor = ".".join(version.split(".")[:2])
+    context.run(f"poetry run python development/bin/ensure_release_notes.py --version {version_major_minor}")
+    context.run(command)
+
+
+# ------------------------------------------------------------------------------
 # LINTERS
 # ------------------------------------------------------------------------------
 @task

@@ -50,11 +50,23 @@ Follow semantic versioning, `vMAJOR.MINOR.PATCH`:
 
 Only `vMAJOR.MINOR.PATCH` tags move the major tag. Pre-release tags such as `v1.2.0-rc1` are ignored by `_tag-major.yml`, so a pre-release can be tested with `@v1.2.0-rc1` without affecting `@v1` callers.
 
+### Generate the Release Notes
+
+On a branch from `main`, build the release notes from the fragments in `changes/`:
+
+```shell
+poetry run invoke generate-release-notes --version X.Y.Z --date YYYY-MM-DD
+```
+
+The task writes the entries into `docs/admin/release_notes/version_X.Y.md` and deletes the fragments. For the first release of a new minor version, it also creates that file and points `filename` under `[tool.towncrier]` in `pyproject.toml` to it. Replace the placeholder Release Overview in the new file with a summary of the release.
+
+Open a pull request with the result and merge it before you create the release.
+
 ### Create and Publish the Release
 
 1. Go to **Releases > Draft a new release**.
 2. Create a new tag `vX.Y.Z`, targeting `main`.
-3. Click **Generate release notes**. Edit the notes so each breaking change, new input or change that callers must act on is clearly stated at the top.
+3. Paste the section for `vX.Y.Z` from `docs/admin/release_notes/version_X.Y.md` as the release notes. Make sure each breaking change, new input or change that callers must act on is clearly stated at the top.
 4. Publish the release.
 
 ### Verify the Major Tag Moved

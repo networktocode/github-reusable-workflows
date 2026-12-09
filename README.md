@@ -26,7 +26,13 @@ The workflows expect the standard NTC project layout: `tasks.py` invoke targets 
   ntc-nautobot-upstream-testing.yml   reusable (apps only): test against in-development Nautobot branches
   _ci.yml                             this repository's own CI (yamllint, actionlint, zizmor, action smoke test)
   _tag-major.yml                      moves the floating vMAJOR tag on each release of this repository
+changes/                              towncrier change log fragments, one or more per pull request
+development/
+  bin/ensure_release_notes.py         creates the minor-version release notes file (used by invoke generate-release-notes)
+  towncrier_header.txt                heading for a new release notes file
+  towncrier_template.j2               towncrier template for the release notes
 docs/
+  admin/release_notes/                release notes, one file per minor version
   dev/                                contributing guide, development environment, release checklist
 examples/
   nautobot-app/                       drop-in callers for open source Nautobot apps
@@ -125,6 +131,7 @@ Triggered by the caller on `workflow_dispatch`; the caller forwards the dispatch
 | `date` | today (US Eastern) | Release date, `YYYY-MM-DD`. |
 | `previous_version` | latest tag | Previous tag for the generated GitHub release notes. |
 | `poetry_version` | `"2.5.2"` | Poetry version on the runner. |
+| `manual_version` | `""` | Explicit new version (PEP 440, e.g. `3.4.5rc1`). When set, `bump_rule` is ignored. Must be newer than the current version and must not already be tagged. |
 
 | Secret | Required | Purpose |
 | --- | --- | --- |

@@ -26,10 +26,24 @@ Every pull request should:
 - Describe the impact on callers: whether caller files, required permissions, secrets or status check names change, and whether the change is breaking (see [Compatibility](#compatibility)).
 - Link a run of the changed workflow in a real project, for any change to workflow behavior. See [Testing Changes](#testing-changes).
 - Update the [README](../../README.md) and the files in `examples/` whenever inputs, secrets, permissions, job names or adoption steps change.
+- Add a change log fragment. See [Change Log Fragments](#change-log-fragments).
 
 At least one approving review from a code owner is required before merge.
 
-This repository has no `changes/` directory and does not use towncrier. Write a descriptive pull request title, because GitHub builds the release notes from pull request titles.
+### Change Log Fragments
+
+Every pull request adds at least one change log fragment to `changes/`. [Towncrier](https://towncrier.readthedocs.io/) builds the release notes in `docs/admin/release_notes/` from these fragments.
+
+- Name the file `<issue or pull request number>.<type>`, for example `changes/42.added`.
+- Use one of these types: `breaking`, `security`, `added`, `changed`, `deprecated`, `removed`, `fixed`, `dependencies`, `documentation`, `housekeeping`.
+- Write each entry as a complete sentence in the past tense that starts with a capital letter and ends with a period. Each line becomes one entry in the release notes.
+- When one change belongs to more than one type, add one file per type, for example `42.added` and `42.changed`.
+
+Preview the release notes that the current fragments would produce, without changing any files:
+
+```shell
+poetry run towncrier build --draft --version X.Y.Z
+```
 
 ## Workflow Authoring Standards
 
