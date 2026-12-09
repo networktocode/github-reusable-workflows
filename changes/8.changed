@@ -1,1 +1,0 @@
-Changed `ntc-prepare-release.yml` to mark the draft GitHub release as a prerelease based on the new version string instead of the bump rule.
