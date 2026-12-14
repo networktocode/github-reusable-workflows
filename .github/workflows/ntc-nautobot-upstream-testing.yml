@@ -49,7 +49,7 @@ jobs:
       matrix:
         include: "${{ fromJSON(inputs.matrix) }}"
     # Pinned to a commit on nautobot develop. Dependabot does not track branches, so bump this SHA manually.
-    uses: "nautobot/nautobot/.github/workflows/plugin_upstream_testing_base.yml@dfab8307489a0a188fdc25b1e929ccaadc502e9d"  # develop
+    uses: "nautobot/nautobot/.github/workflows/plugin_upstream_testing_base.yml@d0fc22fc9fce37212e3429ac720790552f3c1063"  # develop
     with:
       invoke_context_name: "${{ needs.config.outputs.invoke_context_name }}"
       app_name: "${{ inputs.project_name }}"
